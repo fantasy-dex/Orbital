@@ -27,7 +27,14 @@ from pathlib import Path
 from orbital import __version__
 from orbital.api import ApiError, DiscordAPI
 from orbital.identity import Identity
-from orbital.runner import CLAIM_ASK, CLAIM_AUTO, CLAIM_NEVER, DAILY_COMPLETION_CAP, run
+from orbital.runner import (
+    CLAIM_ASK,
+    CLAIM_AUTO,
+    CLAIM_NEVER,
+    COOLDOWN_WAIT_MINUTES,
+    DAILY_COMPLETION_CAP,
+    run,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,6 +65,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"stop the run after N completed quests (CI default: {DAILY_COMPLETION_CAP}, "
                              "0 disables the cap). Discord starts its daily quest cooldown once the "
                              "account hits its limit.")
+    parser.add_argument("--cooldown-wait", type=int, default=None, metavar="MIN",
+                        help="if Discord's daily quest cooldown ends within MIN minutes, sleep until then "
+                             f"and run instead of skipping the day (CI default: {COOLDOWN_WAIT_MINUTES}, "
+                             "0 disables the wait)")
     parser.add_argument("--auto-claim", action="store_true", help="claim rewards without asking")
     parser.add_argument("--no-claim", action="store_true", help="never claim rewards")
     parser.add_argument("--dump", metavar="PATH", help="save the raw quest JSON to PATH")
@@ -93,6 +104,19 @@ def resolve_completion_cap(args, ci: bool) -> int:
     return DAILY_COMPLETION_CAP if ci else 0
 
 
+def resolve_cooldown_wait(args, ci: bool) -> float:
+    """Cooldown wait in seconds: --cooldown-wait, then COOLDOWN_WAIT, then the CI default."""
+    if args.cooldown_wait is not None:
+        return max(0, args.cooldown_wait) * 60.0
+    raw = (os.environ.get("COOLDOWN_WAIT") or "").strip()
+    if raw:
+        try:
+            return max(0, int(raw)) * 60.0
+        except ValueError:
+            print(f"[!] COOLDOWN_WAIT={raw!r} is not a number, using the default")
+    return COOLDOWN_WAIT_MINUTES * 60.0 if ci else 0.0
+
+
 def main() -> int:
     args = build_parser().parse_args()
     if args.no_claim and args.auto_claim:
@@ -106,6 +130,9 @@ def main() -> int:
         return 2
     if args.max_completions is not None and args.max_completions < 0:
         print("[!] --max-completions cannot be negative")
+        return 2
+    if args.cooldown_wait is not None and args.cooldown_wait < 0:
+        print("[!] --cooldown-wait cannot be negative")
         return 2
 
     ci = args.ci or os.environ.get("GITHUB_ACTIONS") == "true"
@@ -149,6 +176,7 @@ def main() -> int:
             max_quests=args.max_quests,
             only_video=args.only_video,
             max_completions=resolve_completion_cap(args, ci),
+            cooldown_wait=resolve_cooldown_wait(args, ci),
         )
     except (KeyboardInterrupt, EOFError):
         print("\n[*] stopped")

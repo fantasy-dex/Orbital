@@ -42,6 +42,8 @@ STATE = {
     "webhook_posts": [],
     "fallback_mode": False,
     "block_until": None,
+    "block_requests": 0,
+    "block_max_requests": 0,
     "enroll_error": False,
 }
 
@@ -135,7 +137,12 @@ class Handler(BaseHTTPRequestHandler):
     def _quests_reply(self):
         payload = quests_payload()
         if STATE["block_until"]:
-            return {"quests": payload, "quest_enrollment_blocked_until": STATE["block_until"]}
+            STATE["block_requests"] += 1
+            # block_max_requests lets a test say "the cooldown ends after N reads".
+            if STATE["block_max_requests"] and STATE["block_requests"] >= STATE["block_max_requests"]:
+                STATE["block_until"] = None
+            else:
+                return {"quests": payload, "quest_enrollment_blocked_until": STATE["block_until"]}
         return payload
 
     def do_GET(self):
@@ -508,6 +515,8 @@ def reset_run_state():
     STATE["app_calls"] = []
     STATE["webhook_posts"] = []
     STATE["block_until"] = None
+    STATE["block_requests"] = 0
+    STATE["block_max_requests"] = 0
     STATE["enroll_error"] = False
 
 
@@ -684,7 +693,65 @@ check("completion cap: webhook summary carries the reason",
 
 runner_mod.time = real_runner_time
 
-server.shutdown()
+# ---- cooldown that ends soon: CI waits it out instead of losing the day ------
+print("== cooldown wait (short cooldown)")
+reset_run_state()
+STATE["block_until"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300))
+STATE["block_requests"] = 0
+STATE["block_max_requests"] = 2  # the first read shows the block, the next one is clear
+rec = RecordingTime()
+runner_mod.time = rec
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    runner_mod.run(
+        api,
+        list_only=False,
+        run_all=True,
+        claim_mode=CLAIM_NEVER,
+        games_dir=GAMES_DIR,
+        dump_path=None,
+        ci=True,
+        notify_url=webhook_url,
+        only_video=True,
+        cooldown_wait=3600.0,
+    )
+wait_out = stdout.getvalue()
+check("cooldown wait: slept the remaining time plus jitter",
+      any(300.0 <= s <= 900.0 for s in rec.sleeps), f"sleeps={rec.sleeps}")
+check("cooldown wait: ran quests after the wait",
+      sorted(qid for qid, _, _ in STATE["enrolls"]) == ["q1", "q5"],
+      f"enrolls={STATE['enrolls']}")
+check("cooldown wait: said it would wait", "waits" in wait_out, wait_out)
+check("cooldown wait: webhook told it is waiting",
+      any("Waiting it out" in c for c in STATE["webhook_posts"]),
+      f"posts={STATE['webhook_posts']}")
+
+# a cooldown longer than the wait limit is still a clean stop, no sleeping
+reset_run_state()
+STATE["block_until"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 20 * 3600))
+rec = RecordingTime()
+runner_mod.time = rec
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    runner_mod.run(
+        api,
+        list_only=False,
+        run_all=True,
+        claim_mode=CLAIM_NEVER,
+        games_dir=GAMES_DIR,
+        dump_path=None,
+        ci=True,
+        notify_url=webhook_url,
+        only_video=True,
+        cooldown_wait=3600.0,
+    )
+long_out = stdout.getvalue()
+check("long cooldown: no pointless sleeping", rec.sleeps == [], f"sleeps={rec.sleeps}")
+check("long cooldown: nothing enrolled", STATE["enrolls"] == [], f"enrolls={STATE['enrolls']}")
+check("long cooldown: still reported", "cooldown is on" in long_out, long_out)
+
+runner_mod.time = real_runner_time
+
 print()
 if failures:
     print(f"SMOKE TEST FAILED: {len(failures)} check(s): {failures}")
