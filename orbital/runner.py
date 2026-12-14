@@ -37,6 +37,10 @@ CLAIM_NEVER = "never"
 DAILY_COMPLETION_CAP = 3
 # Space completions out; the real client never finishes two quests back to back.
 COMPLETION_SPACING = (240.0, 360.0)
+# When the cooldown ends within this window, CI sleeps until it does instead of
+# losing the day. Jitter keeps the restart off a round timestamp.
+COOLDOWN_JITTER = (180.0, 600.0)
+COOLDOWN_WAIT_MINUTES = 150
 # Discord error codes that mean "this enrollment cannot work":
 # 260008 unknown quest (also the answer while an enrollment cooldown is on),
 # 260000 the user is not enrolled in the quest.
@@ -302,6 +306,7 @@ def run(
     max_quests: int = 3,
     only_video: bool = False,
     max_completions: int = 0,
+    cooldown_wait: float = 0.0,
 ) -> None:
     check_token(api, notify_url)
 
@@ -331,10 +336,32 @@ def run(
 
     blocked, _ = find_account_blocks(payload)
     if blocked:
-        notice = cooldown_notice(blocked)
-        print("\n" + notice)
+        print("\n" + cooldown_notice(blocked))
+        left = _seconds_left(blocked)
+        if ci and cooldown_wait and left is not None and 0 < left <= cooldown_wait:
+            # The cooldown ends soon: sleep it out and run, instead of wasting
+            # the whole day on one early attempt.
+            pause = left + random.uniform(*COOLDOWN_JITTER)
+            print(f"    [i] it ends in {left / 60:.0f} min, so this run waits {pause / 60:.0f} min and then runs")
+            if notify_url:
+                webhook_post(
+                    notify_url,
+                    f"Orbital: Discord still has a cooldown on this account for {left / 60:.0f} min."
+                    " Waiting it out, then running.",
+                )
+            time.sleep(pause)
+            payload = api.get_quests()
+            quests = quests_from_payload(payload)
+            guard_account_state(payload)
+            print("\n[i] cooldown window passed - re-reading quests")
+            print(f"[i] {len(quests)} quest(s) on this account:\n")
+            print_quests(quests)
+            blocked, _ = find_account_blocks(payload)
+            if blocked:
+                print("\n" + cooldown_notice(blocked))
+    if blocked:
         if notify_url:
-            webhook_post(notify_url, notice.replace("[i] ", ""))
+            webhook_post(notify_url, cooldown_notice(blocked).replace("[i] ", ""))
         return
 
     if list_only:

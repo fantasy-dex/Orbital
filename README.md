@@ -38,6 +38,7 @@
 | `WEBHOOK_URL` | — | get a discord dm/notification when quests finish |
 | `AUTO_CLAIM` | — | set to `1` to auto-claim rewards (can hit a captcha) |
 | `DAILY_CAP` | — | stop after N completions in one run (default `3`) |
+| `COOLDOWN_WAIT` | — | if the daily cooldown ends within N minutes, wait it out and run (default `150`, `0` = never wait) |
 
 > [!NOTE]
 > GitHub **never copies secrets when a repo is forked** — you must add them
@@ -46,7 +47,7 @@
 
 **3. enable actions:** your fork → **actions** tab → click **enable workflows**.
 
-done. it runs once a day automatically, or trigger it anytime:
+done. it runs twice a day automatically, or trigger it anytime:
 **actions** → **quests** → **run workflow**.
 
 - claim your rewards manually in the discord app (quests page) — safer that way
@@ -86,11 +87,16 @@ of errors:
 
 - it reads the cooldown **before** the run and exits with a clear message (the
   workflow stays green — a cooldown is normal, not a failure)
+- if the cooldown ends **within `COOLDOWN_WAIT` minutes** (default 150) it does
+  not quit: it sleeps that long, adds a random 3-10 min so the restart is not
+  on a round time, then runs. a short cooldown no longer costs you the day
 - it stops after `DAILY_CAP` completions (default `3`), before Discord closes
   the door
 - if an enrollment is still refused mid-run, it re-reads the account state,
   stops, and tells the webhook why
 - it spaces completions 4-6 minutes apart instead of firing them back to back
+- the workflow tries twice a day (each after its own random 0-45 min delay), so
+  a cooldown that outlasts one attempt still gets caught later
 
 rewards for quests that are already complete can always be claimed in the
 discord app, cooldown or not.
@@ -108,6 +114,7 @@ python main.py --list             # just look, do nothing
 ```
 
 useful flags: `--max-completions N` (stop after N completions, `0` = no cap),
+`--cooldown-wait MIN` (sleep out a cooldown that ends within MIN minutes, `0` = off),
 `--dump quests.json` (save the raw quest payload).
 
 ### 🎮 game quests: two ways

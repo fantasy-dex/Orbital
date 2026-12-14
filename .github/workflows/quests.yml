@@ -9,6 +9,9 @@ on:
     # actual run by 0-45 minutes so your account doesn't do quests at exactly
     # the same second every day like every other fork of this repo does.
     - cron: "43 2 * * *"
+    # Second, later attempt. If the first run was still inside Discord's
+    # cooldown, this one catches the account once it is free again.
+    - cron: "17 13 * * *"
 
 permissions:
   contents: read
@@ -49,6 +52,8 @@ jobs:
             echo "    WEBHOOK_URL=... get notified on your phone when quests finish"
             echo "    AUTO_CLAIM=1   claim rewards automatically (captcha risk)"
             echo "    DAILY_CAP=3    stop after N completions (default 3)"
+            echo "    COOLDOWN_WAIT=150  if the daily cooldown ends within N minutes, wait it out"
+            echo "                   and run instead of skipping the day (default 150, 0 = never wait)"
             echo " 4. Re-run this workflow from the Actions tab"
             echo "=========================================="
             exit 1
@@ -59,11 +64,13 @@ jobs:
 
       - name: Run Orbital
         env:
+          # COOLDOWN_WAIT: minutes to spend waiting out a cooldown that ends soon
           TOKEN: ${{ secrets.TOKEN }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
           AUTO_CLAIM: ${{ secrets.AUTO_CLAIM }}
           MODE: ${{ secrets.MODE }}
           DAILY_CAP: ${{ secrets.DAILY_CAP }}
+          COOLDOWN_WAIT: ${{ secrets.COOLDOWN_WAIT }}
         run: |
           if [ "$MODE" = "1" ]; then
             echo "[*] MODE=1 -> video-only mode (safest)"
