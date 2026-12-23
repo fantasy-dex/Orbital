@@ -77,7 +77,7 @@ class DiscordAPI:
                 time.sleep(gap)
             self._last_request = time.monotonic()
 
-            headers = self.identity.headers_for(identity)
+            headers = self.identity.headers_for()
             headers["Authorization"] = self.token
             headers["Accept"] = "*/*"
             if data is not None:

@@ -152,7 +152,8 @@ def main() -> int:
 
     token = resolve_token(args.token)
     identity = Identity()
-    identity.refresh_build_number()
+    identity.refresh()
+    print(f"[*] client identity: {identity.browser} {identity.browser_major} (build {identity.build_number})")
     api = DiscordAPI(token, identity=identity)
 
     dump_path = Path(args.dump) if args.dump else None

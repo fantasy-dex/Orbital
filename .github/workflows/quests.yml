@@ -71,6 +71,9 @@ jobs:
           MODE: ${{ secrets.MODE }}
           DAILY_CAP: ${{ secrets.DAILY_CAP }}
           COOLDOWN_WAIT: ${{ secrets.COOLDOWN_WAIT }}
+          # Browser the TOKEN came from - it must match or Discord kills the token.
+          CLIENT_BROWSER: ${{ vars.CLIENT_BROWSER }}
+          CLIENT_BROWSER_VERSION: ${{ vars.CLIENT_BROWSER_VERSION }}
         run: |
           if [ "$MODE" = "1" ]; then
             echo "[*] MODE=1 -> video-only mode (safest)"
