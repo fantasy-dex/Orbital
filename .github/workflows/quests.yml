@@ -59,7 +59,10 @@ jobs:
             exit 1
           fi
 
+      # Scheduled runs get a random 0-45 minute delay. Manual runs from the
+      # Actions tab start at once so a test run does not wait.
       - name: Random delay (breaks the every-fork-at-the-same-minute signature)
+        if: github.event_name != 'workflow_dispatch'
         run: sleep $((RANDOM % 2700))
 
       - name: Run Orbital
