@@ -26,7 +26,7 @@ GAMES_DIR = TMP / "games"
 
 from orbital import models, stub, video as video_mod, game as game_mod, runner as runner_mod  # noqa: E402
 from orbital.api import DiscordAPI  # noqa: E402
-from orbital.identity import ANDROID_USER_AGENT, DESKTOP_USER_AGENT, Identity  # noqa: E402
+from orbital.identity import Identity  # noqa: E402
 from orbital.runner import CLAIM_AUTO, CLAIM_NEVER  # noqa: E402
 
 STATE = {
@@ -227,14 +227,16 @@ def check(label, condition, detail=""):
 # ---- unit: identity ---------------------------------------------------------
 print("== identity")
 identity = Identity()
-desktop_headers = identity.headers_for("desktop")
-android_headers = identity.headers_for("android")
-check("desktop UA is the client UA", desktop_headers["User-Agent"] == DESKTOP_USER_AGENT)
-check("android UA is the android app UA", android_headers["User-Agent"] == ANDROID_USER_AGENT)
-props = json.loads(base64.b64decode(desktop_headers["x-super-properties"]))
-check("x-super-properties decodes to client properties", props["browser"] == "Discord Client" and props["os"] == "Windows")
-android_props = json.loads(base64.b64decode(android_headers["x-super-properties"]))
-check("android super-properties", android_props["os"] == "Android" and android_props["browser"] == "Discord Android")
+web_headers = identity.headers_for()
+check("web UA looks like the browser the token came from", web_headers["User-Agent"].startswith("Mozilla/5.0 (Windows NT 10.0; Win64; x64)") and "Chrome/" in web_headers["User-Agent"])
+check("web identity sends client hints", "Sec-CH-UA" in web_headers and "Sec-CH-UA-Platform" in web_headers)
+props = json.loads(base64.b64decode(web_headers["X-Super-Properties"]))
+check("x-super-properties decodes to web properties", props["browser"] == "Chrome" and props["os"] == "Windows")
+check("web super-properties carry launch fields", bool(props["launch_signature"]) and bool(props["client_heartbeat_session_id"]))
+firefox = Identity(browser="firefox", browser_major=148)
+ff_headers = firefox.headers_for()
+check("firefox identity has no client hints", "Sec-CH-UA" not in ff_headers and "Firefox/148.0" in ff_headers["User-Agent"])
+check("same identity for every request kind", identity.headers_for("android")["User-Agent"] == web_headers["User-Agent"])
 
 # ---- unit: models -----------------------------------------------------------
 print("== models")
@@ -386,11 +388,11 @@ with contextlib.redirect_stdout(stdout):
     )
 out = stdout.getvalue()
 
-check("video quest enrolled from desktop identity",
+check("video quest enrolled from the web identity",
       any(qid == "q1" and b["location"] == 11 and "Discord-Android" not in ua for qid, b, ua in STATE["enrolls"]),
       f"enrolls={STATE['enrolls']}")
-check("mobile video quest enrolled from android identity",
-      any(qid == "q5" and b["location"] == 12 and ua == ANDROID_USER_AGENT for qid, b, ua in STATE["enrolls"]),
+check("mobile video quest enrolled with location 12, same web identity",
+      any(qid == "q5" and b["location"] == 12 and ua == identity.headers_for()["User-Agent"] for qid, b, ua in STATE["enrolls"]),
       f"enrolls={[(q, b.get('location'), ua[:20]) for q, b, ua in STATE['enrolls']]}")
 check("sealed/raw blobs passed through on enroll",
       any(qid == "q1" and b["traffic_metadata_raw"] == "rawblob-q1" and b["traffic_metadata_sealed"] == "sealedblob-q1"
