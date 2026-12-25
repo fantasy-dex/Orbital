@@ -186,3 +186,19 @@ class DiscordAPI:
         if isinstance(payload, list) and payload:
             return payload[0]
         return None
+
+    def application_detectable(self, app_id: str) -> dict | None:
+        """Entry for a game in Discord's public detectable list, or None.
+
+        The list carries the executable paths the desktop client checks when
+        it looks for a running game. The public app endpoint no longer does.
+        """
+        try:
+            entries = self.get("/applications/detectable")
+        except ApiError:
+            return None
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict) and str(entry.get("id")) == str(app_id):
+                    return entry
+        return None
