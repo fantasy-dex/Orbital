@@ -362,7 +362,11 @@ def run(
     if blocked:
         if notify_url:
             webhook_post(notify_url, cooldown_notice(blocked).replace("[i] ", ""))
-        return
+        if ci or list_only:
+            return
+        # Cooldown only refuses new enrollments. A local run can still finish
+        # and claim quests the account already accepted.
+        print("    [i] local run: only quests that are already enrolled can be done during the cooldown")
 
     if list_only:
         return
@@ -381,6 +385,16 @@ def run(
         selected = [q for q in quests if not q.claimed and not q.expired]
     else:
         selected = select_quests(quests)
+
+    if blocked:
+        enrolled = [q for q in selected if q.enrolled]
+        for quest in selected:
+            if not quest.enrolled:
+                print(f"    [i] cooldown is on: '{quest.name}' is not enrolled yet, skipping it")
+        if not enrolled:
+            print("[i] nothing already enrolled to do during the cooldown, bye")
+            return
+        selected = enrolled
 
     if only_video:
         before = len(selected)
