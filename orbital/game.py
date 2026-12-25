@@ -1,14 +1,14 @@
 """PLAY_ON_DESKTOP strategy.
 
-Two ways to make Discord credit play time:
+Two ways to make Discord credit play time (see orbital/stub.py):
 
 - "rest" mode: POST /quests/{id}/heartbeat with the game's application_id
   every ~60 seconds until the server reports the quest complete. Works
   anywhere (GitHub Actions, Android users via CI) but the heartbeats are
   forged - Discord's server can tell no client ever detected a game process.
-- "client" mode: launch a dummy executable named exactly like the quest
-  game's real binary; the Discord desktop client detects the process and
-  sends the heartbeats itself, from your real IP with real client
+- "client" mode: launch a tiny windowed dummy at the executable path named
+  by Discord's detectable list; Discord's desktop client detects the process
+  and sends the heartbeats itself, from your real IP with real client
   telemetry. Structurally the safer path, but it needs the desktop client
   running on this machine.
 
@@ -182,7 +182,8 @@ def run_game_client(api: DiscordAPI, quest: Quest, task: Task, games_dir: Path) 
         print("    [!] Discord returned no application data for this game")
         return False
 
-    exe_name, game_name = stub.game_executable(app)
+    detectable = api.application_detectable(task.app_id)
+    exe_name, game_name = stub.game_executable(app, detectable)
     print(f"    [i] game: {game_name} (fake process: {exe_name})")
 
     target = task.target if task.target > 0 else 900.0
@@ -191,7 +192,7 @@ def run_game_client(api: DiscordAPI, quest: Quest, task: Task, games_dir: Path) 
 
     exe_path, stub_kind = stub.prepare_stub(games_dir, task.app_id, exe_name)
     duration = int(target - baseline) + 120
-    proc = stub.launch_stub(exe_path, stub_kind, duration)
+    proc = stub.launch_stub(exe_path, stub_kind, duration, title=game_name)
     print(f"    [i] launched {exe_path} for ~{duration}s - waiting for Discord to notice it")
 
     started = time.monotonic()
