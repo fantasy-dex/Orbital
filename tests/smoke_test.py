@@ -45,6 +45,7 @@ STATE = {
     "block_requests": 0,
     "block_max_requests": 0,
     "enroll_error": False,
+    "enrolled_ids": [],
 }
 
 VIDEO_KEYS = {"q1": ("WATCH_VIDEO", 15.0), "q5": ("WATCH_VIDEO_ON_MOBILE", 12.0)}
@@ -80,7 +81,10 @@ def quests_payload():
                     }
                 },
             },
-            "user_status": {"progress": {"PLAY_ON_DESKTOP": {"value": q2_value}}},
+            "user_status": {
+                "enrolled_at": "2026-12-24T00:00:00Z" if "q2" in STATE["enrolled_ids"] else None,
+                "progress": {"PLAY_ON_DESKTOP": {"value": q2_value}},
+            },
         },
         {
             "id": "q3",
@@ -117,7 +121,9 @@ def quests_payload():
                 "rewards_config": {"rewards": [{"messages": {"name": "Xbox Reward"}}]},
                 "task_config_v2": {"tasks": {"PLAY_ON_XBOX": {"target": 20, "applications": [{"id": "777"}]}}},
             },
-            "user_status": {},
+            "user_status": {
+                "enrolled_at": "2026-12-24T00:00:00Z" if "q6" in STATE["enrolled_ids"] else None,
+            },
         },
     ]
 
@@ -520,6 +526,7 @@ def reset_run_state():
     STATE["block_requests"] = 0
     STATE["block_max_requests"] = 0
     STATE["enroll_error"] = False
+    STATE["enrolled_ids"] = []
 
 
 # day-off: random() < skip_chance means do nothing
@@ -639,6 +646,33 @@ check("cooldown: no enrollments attempted", STATE["enrolls"] == [], f"enrolls={S
 check("cooldown: reason printed", "cooldown is on" in cooldown_out, cooldown_out)
 check("cooldown: webhook told", any("cooldown is on" in c for c in STATE["webhook_posts"]),
       f"posts={STATE['webhook_posts']}")
+
+# ---- local run during cooldown: already-enrolled quests still run ------------
+print("== local run during cooldown (already-enrolled quests only)")
+reset_run_state()
+runner_mod.time = FakeTime()
+game_mod.time = FakeTime()
+STATE["enrolled_ids"] = ["q2", "q6"]
+STATE["block_until"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 23 * 3600))
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    runner_mod.run(
+        api,
+        list_only=False,
+        run_all=True,
+        claim_mode=CLAIM_AUTO,
+        games_dir=GAMES_DIR,
+        dump_path=None,
+        ci=False,
+        game_mode="rest",
+    )
+local_cd_out = stdout.getvalue()
+check("local cooldown: no enrollments attempted", STATE["enrolls"] == [], f"enrolls={STATE['enrolls']}")
+check("local cooldown: enrolled quests completed and claimed",
+      sorted(STATE["claims"]) == ["q2", "q6"], f"claims={STATE['claims']}")
+check("local cooldown: non-enrolled quests skipped with a reason",
+      "is not enrolled yet, skipping it" in local_cd_out, local_cd_out)
+check("local cooldown: run finished with both quests", "2/2 completed" in local_cd_out, local_cd_out)
 
 # ---- cooldown hit mid-run: stop after the first refused enrollment -----------
 print("== cooldown hit mid-run (404 code 260008)")
