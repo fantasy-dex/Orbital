@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .api import ApiError, DiscordAPI
-from .game import run_activity, run_game
+from .game import game_block_reason, run_activity, run_game
 from .models import Quest, find_account_blocks, parse_quest
 from .notify import quest_link, webhook_post
 from .video import run_video
@@ -189,27 +189,11 @@ def ensure_enrolled(api: DiscordAPI, quest: Quest) -> bool:
 
 
 def try_claim(api: DiscordAPI, quest: Quest, claim_mode: str) -> None:
-    if claim_mode == CLAIM_NEVER:
-        print("    [i] reward left unclaimed - get it from the Quests page in Discord")
-        return
-    if claim_mode == CLAIM_ASK:
-        answer = input(f"    claim reward for '{quest.name}' now? [y/N] ").strip().lower()
-        if answer != "y":
-            print("    [i] claim it later from the Quests page in Discord")
-            return
-    try:
-        response = api.claim_reward(quest.id, quest.sealed_blob, quest.raw_blob)
-    except ApiError as err:
-        if err.captcha:
-            print("    [!] Discord answered with a captcha challenge - claim it manually")
-            print("        in the Discord app (Settings > Quests / Quests page)")
-        else:
-            print(f"    [!] claim failed: {err.message} - try the Quests page in Discord")
-        return
-    if response and response.get("claimed_at"):
-        print(f"    [+] reward claimed: {quest.reward}")
-    else:
-        print("    [?] no confirmation in the response - check the Quests page in Discord")
+    # Discord answers API claim requests with 403 code 10008 (anti-abuse
+    # block) even on completed quests, and blocked claim attempts are an
+    # abuse signal. Never call the claim endpoint; remind the user instead.
+    print(f"    [i] reward left unclaimed ({quest.reward}) - claim it from the Quests page in Discord")
+    print("        (Orbital does not call the claim endpoint: Discord refuses it and flags the account)")
 
 
 def run_quest(
@@ -243,6 +227,12 @@ def run_quest(
     elif not task.supported or not task.supported_group:
         print(f"    [!] cannot automate task {task.key}: {task.reason}")
         return False
+
+    if task.group == "GAME":
+        reason = game_block_reason(task, game_mode)
+        if reason:
+            print(f"    [!] {reason}")
+            return False
 
     if not ensure_enrolled(api, quest):
         return False

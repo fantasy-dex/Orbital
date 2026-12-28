@@ -11,9 +11,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-# Console task keys. They are completed with the same REST heartbeat as
-# PLAY_ON_DESKTOP (the body is identical), but they can never use the local
-# dummy-exe mode because there is no Windows process to fake for them.
+# Console task keys. Discord takes console progress from a linked Xbox or
+# PlayStation account that is playing the game. Forged heartbeats are refused
+# (403 Forbidden) and only raise abuse flags, so these tasks are unsupported.
 CONSOLE_ONLY_KEYS = {"PLAY_ON_XBOX", "PLAY_ON_PLAYSTATION"}
 
 # Task type routing. Exact matches first, then prefixes, mirroring how
@@ -76,7 +76,7 @@ class Task:
     @property
     def supported_group(self) -> str:
         """Groups Orbital can drive standalone."""
-        return self.group in ("VIDEO", "GAME")
+        return self.supported and self.group in ("VIDEO", "GAME")
 
 
 @dataclass
@@ -133,15 +133,18 @@ class Quest:
         to notice a fake process). Stream never works; the rest can't be
         driven at all."""
         ranked = sorted(self.tasks, key=lambda t: TASK_GROUP_ORDER.index(t.group) if t.group in TASK_GROUP_ORDER else 99)
-        unsupported_only = True
         for task in ranked:
             if task.group == "VIDEO" and "MOBILE" not in task.key:
                 return task
-            if task.group == "VIDEO" and "MOBILE" in task.key:
+        for task in ranked:
+            if task.group == "VIDEO":
                 # Video-on-mobile tasks are the same REST endpoint; they work too.
                 return task
-            if task.group == "GAME" and unsupported_only:
-                return task
+        games = [task for task in ranked if task.group == "GAME"]
+        if games:
+            # A desktop task beats a console-only task on a mixed quest.
+            supported = [task for task in games if task.supported]
+            return supported[0] if supported else games[0]
         return ranked[0] if ranked else None
 
     def summary_line(self) -> str:
@@ -193,6 +196,12 @@ def _parse_task(key: str, spec: dict, legacy_app_id: str | None) -> Task:
         task.reason = (
             "achievement quest: in-game ones are impossible, in-activity ones require an "
             "OAuth forgery chain Discord is actively enforcing against"
+        )
+    elif key in CONSOLE_ONLY_KEYS:
+        task.supported = False
+        task.reason = (
+            "console quest: Discord needs a linked Xbox/PlayStation account playing the "
+            "game on the console; forged heartbeats are refused and only flag the account"
         )
     return task
 

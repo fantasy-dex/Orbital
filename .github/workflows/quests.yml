@@ -50,7 +50,6 @@ jobs:
             echo " 3. Optional secrets:"
             echo "    MODE=1         only complete video quests (safest mode)"
             echo "    WEBHOOK_URL=... get notified on your phone when quests finish"
-            echo "    AUTO_CLAIM=1   claim rewards automatically (captcha risk)"
             echo "    DAILY_CAP=3    stop after N completions (default 3)"
             echo "    COOLDOWN_WAIT=150  if the daily cooldown ends within N minutes, wait it out"
             echo "                   and run instead of skipping the day (default 150, 0 = never wait)"
@@ -70,7 +69,6 @@ jobs:
           # COOLDOWN_WAIT: minutes to spend waiting out a cooldown that ends soon
           TOKEN: ${{ secrets.TOKEN }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
-          AUTO_CLAIM: ${{ secrets.AUTO_CLAIM }}
           MODE: ${{ secrets.MODE }}
           DAILY_CAP: ${{ secrets.DAILY_CAP }}
           COOLDOWN_WAIT: ${{ secrets.COOLDOWN_WAIT }}
