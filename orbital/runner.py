@@ -405,6 +405,10 @@ def run(
     results: dict[str, bool] = {}
     completed = 0
     stopped: str | None = None
+    # Completed quests whose reward still waits for a manual claim in Discord.
+    unclaimed: dict[str, Quest] = {
+        quest.id: quest for quest in quests if quest.completed and not quest.claimed
+    }
     for quest in selected:
         try:
             ok = run_quest(
@@ -431,6 +435,8 @@ def run(
         results[quest.name] = ok
         if ok:
             completed += 1
+            if not quest.claimed:
+                unclaimed[quest.id] = quest
 
         if max_completions and completed >= max_completions:
             stopped = (
@@ -462,4 +468,10 @@ def run(
         lines += [f"{'+ ' if ok else '- '}{name}" for name, ok in results.items()]
         if stopped:
             lines.append(stopped.replace("[i] ", "").replace("\n    ", " ").replace("\n", " "))
+        if unclaimed:
+            lines.append("")
+            lines.append(
+                "Rewards waiting to be claimed - open the Quests page in the Discord app and claim them:"
+            )
+            lines += [f"- {q.name} -> {q.reward}" for q in unclaimed.values()]
         webhook_post(notify_url, "\n".join(lines))
