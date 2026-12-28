@@ -9,8 +9,8 @@ Local:
 CI (GitHub Actions):
     python main.py --ci            headless: run all eligible quests, notify
                                     WEBHOOK_URL, never prompt, never claim
-                                    (unless AUTO_CLAIM=1), stop after
-                                    DAILY_CAP completions (default 3)
+                                    (rewards are claimed in the Discord app),
+                                    stop after DAILY_CAP completions (default 3)
 
 Token lookup order: --token argument, DISCORD_TOKEN env, TOKEN env (the
 name GitHub Actions secrets use), then an interactive prompt (hidden).
@@ -69,8 +69,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="if Discord's daily quest cooldown ends within MIN minutes, sleep until then "
                              f"and run instead of skipping the day (CI default: {COOLDOWN_WAIT_MINUTES}, "
                              "0 disables the wait)")
-    parser.add_argument("--auto-claim", action="store_true", help="claim rewards without asking")
-    parser.add_argument("--no-claim", action="store_true", help="never claim rewards")
+    parser.add_argument("--auto-claim", action="store_true",
+                        help="deprecated: Discord refuses API reward claims; rewards are claimed "
+                             "manually in the Discord app")
+    parser.add_argument("--no-claim", action="store_true", help="never claim rewards (always the case now)")
     parser.add_argument("--dump", metavar="PATH", help="save the raw quest JSON to PATH")
     parser.add_argument("--games-dir", default="games", help="folder for dummy game executables (default: ./games)")
     return parser

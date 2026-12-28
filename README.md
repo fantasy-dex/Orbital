@@ -36,7 +36,6 @@
 | `TOKEN` | ✅ | your discord account token |
 | `MODE` | — | set to `1` to **only do video quests** (safest mode) |
 | `WEBHOOK_URL` | — | get a discord dm/notification when quests finish |
-| `AUTO_CLAIM` | — | set to `1` to auto-claim rewards (can hit a captcha) |
 | `DAILY_CAP` | — | stop after N completions in one run (default `3`) |
 | `COOLDOWN_WAIT` | — | if the daily cooldown ends within N minutes, wait it out and run (default `150`, `0` = never wait) |
 
@@ -50,7 +49,7 @@
 done. it runs twice a day automatically, or trigger it anytime:
 **actions** → **quests** → **run workflow**.
 
-- claim your rewards manually in the discord app (quests page) — safer that way
+- rewards are never claimed by orbital — claim them in the discord app (quests page), also on cooldown
 - if scheduled runs stop after ~60 days of no commits: push any tiny commit
 
 ### 🔑 getting your token
@@ -64,11 +63,12 @@ headers** → copy the `authorization` value. never paste your token into random
 
 | mode | completes | risk |
 |---|---|---|
-| default | all quest types (videos, games, consoles) | game quests use forged heartbeats from github's cloud ips — the most detectable thing |
+| default | videos + desktop games | game quests use forged heartbeats from github's cloud ips — the most detectable thing, and they have flagged accounts |
 | `MODE=1` | video quests only | much safer — indistinguishable pacing from the real player |
 
 for the safest possible setup: keep `MODE=1` on github, and run game quests
-locally in client mode (below).
+locally in client mode (below). console quests (xbox/playstation) are skipped:
+discord only counts them when you play on a linked console.
 
 ## 🌙 the daily quest cooldown
 
@@ -108,7 +108,7 @@ $env:DISCORD_TOKEN = "your token"
 
 python main.py                    # interactive: list, pick, complete
 python main.py --only-video       # safest: video quests only
-python main.py --all --auto-claim # run everything, claim everything
+python main.py --all             # run every eligible quest (rewards are claimed manually)
 python main.py --human            # 1-3 random quests, 10-45 min apart
 python main.py --list             # just look, do nothing
 ```
@@ -117,16 +117,19 @@ useful flags: `--max-completions N` (stop after N completions, `0` = no cap),
 `--cooldown-wait MIN` (sleep out a cooldown that ends within MIN minutes, `0` = off),
 `--dump quests.json` (save the raw quest payload).
 
-### 🎮 game quests: two ways
+### 🎮 game quests
 
-- **client mode** (default when the discord desktop app is running): orbital
-  copies a tiny windows system file under the game's real `.exe` name and runs
-  it hidden. your own discord client sees the "game" and reports the play time
-  itself — no download, and it looks real to discord. **safest option.**
-- **rest mode** (automatic on github): orbital sends the "playing game x"
-  heartbeats itself. works anywhere but is the most detectable technique.
+- **client mode** (automatic when the discord desktop app is running): orbital
+  copies a tiny windows program under the game's real `.exe` name and runs it
+  as a small window. your own discord client sees the "game" and reports the
+  play time itself — no download, and it looks real to discord. **safest option.**
+- **rest mode** (only with `--game-mode rest`): orbital sends the "playing game
+  x" heartbeats itself. discord often refuses these, and refused heartbeats
+  flag the account. do not use it.
+- **console quests** (xbox/playstation) are skipped: discord needs a linked
+  console account playing the game.
 
-so: **discord open → game quests are safe; discord closed or github → consider
+so: **discord open → game quests are safe; discord closed or github → use
 `--only-video` / `MODE=1`.**
 
 ## 🧺 what it can and can't do
@@ -134,7 +137,8 @@ so: **discord open → game quests are safe; discord closed or github → consid
 | quest type | status |
 |---|---|
 | watch a video (desktop + mobile) | ✅ done — real player pacing |
-| play a game on desktop / xbox / playstation | ✅ done — client mode locally, heartbeats on ci |
+| play a game on desktop | ✅ done — client mode locally with Discord open |
+| play a game on xbox / playstation | ❌ needs a linked console; orbital skips it |
 | play an activity | ⚠️ experimental (`--experimental-activity`), often rejected |
 | stream a game | ❌ impossible to fake — skipped |
 | earn an achievement | ❌ impossible / riskiest — skipped |
@@ -143,13 +147,14 @@ so: **discord open → game quests are safe; discord closed or github → consid
 
 | problem | fix |
 |---|---|
-| `401 unauthorized` | token wrong or expired — grab a fresh one |
+| `401 unauthorized` | token dead — verify your email in discord, log in again and set a fresh token |
 | every enroll says `404 code=260008` | the account is on Discord's daily quest cooldown — wait for it to end |
 | `blocked new quest enrollment until ...` | same cooldown; nothing to fix, run again after that time |
 | workflow does nothing | check the actions log; missing `TOKEN` prints setup steps |
 | schedule stopped | github disables it after 60 idle days — push a commit |
 | game quest no progress (local) | discord desktop must be open + quest visible in your quests page |
-| claim hits a captcha | claim manually in the discord app |
+| reward unclaimed | claim it manually in the discord app (orbital never calls the claim api) |
+| discord asks to verify your email | discord flagged the account for automation. verify, log in, then stay on video quests (`MODE=1`) or local client mode only; fake heartbeats and api claims help trigger this |
 | everything broke overnight | discord changed its private api (happens) — run `python main.py --dump quests.json` and compare |
 
 ## 📄 notes

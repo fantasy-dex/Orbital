@@ -4,16 +4,19 @@ Two ways to make Discord credit play time (see orbital/stub.py):
 
 - "rest" mode: POST /quests/{id}/heartbeat with the game's application_id
   every ~60 seconds until the server reports the quest complete. Works
-  anywhere (GitHub Actions, Android users via CI) but the heartbeats are
-  forged - Discord's server can tell no client ever detected a game process.
+  anywhere but the heartbeats are forged - Discord's server can tell no
+  client ever detected a game process, and rejected heartbeats are an abuse
+  signal. Only used when asked for with --game-mode rest.
 - "client" mode: launch a tiny windowed dummy at the executable path named
   by Discord's detectable list; Discord's desktop client detects the process
   and sends the heartbeats itself, from your real IP with real client
   telemetry. Structurally the safer path, but it needs the desktop client
   running on this machine.
 
-"auto" picks client mode when Discord.exe is running locally (and the task
-is not a console task), rest mode otherwise.
+"auto" picks client mode when Discord.exe is running locally, and otherwise
+skips the game quest with a message. Console tasks (PLAY_ON_XBOX,
+PLAY_ON_PLAYSTATION) are never heartbeated: Discord refuses those and flags
+the account.
 """
 
 from __future__ import annotations
@@ -244,12 +247,33 @@ def run_game_client(api: DiscordAPI, quest: Quest, task: Task, games_dir: Path) 
     return ok
 
 
+def game_block_reason(task: Task, mode: str = "auto") -> str:
+    """Why this game task cannot run in this mode, or "" if it can.
+
+    Used before enrolling so a quest is never accepted just to be skipped.
+    """
+    if task.key in CONSOLE_ONLY_KEYS:
+        return (
+            "console quest: Discord needs a linked Xbox/PlayStation account playing the "
+            "game on the console; Orbital skips it (heartbeats are refused)"
+        )
+    if mode == "auto" and not stub.discord_running():
+        return (
+            "Discord desktop is not open - game quests need the client to detect the "
+            "game. Open Discord and run again (or pass --game-mode rest to force "
+            "forged heartbeats, not recommended)"
+        )
+    return ""
+
+
 def run_game(api: DiscordAPI, quest: Quest, task: Task, games_dir: Path, mode: str = "auto") -> bool:
+    reason = game_block_reason(task, mode)
+    if reason:
+        print(f"    [!] {reason}")
+        return False
     if mode == "auto":
-        mode = "client" if stub.discord_running() and task.key not in CONSOLE_ONLY_KEYS else "rest"
-    if mode == "client" and task.key in CONSOLE_ONLY_KEYS:
-        print("    [i] console task: no desktop process to fake, using heartbeats")
-        mode = "rest"
+        mode = "client"
     if mode == "client":
         return run_game_client(api, quest, task, games_dir)
+    print("    [!] rest mode: forged heartbeats; Discord may flag the account")
     return run_game_rest(api, quest, task)

@@ -3,7 +3,7 @@
 Covers: model parsing, /quests/@me 404 fallback, the local interactive flow
 (dummy-exe client mode for game quests, real process launch), the CI flow
 (REST heartbeats, headless, webhook notifications), Android-identity
-enrollment for mobile-only video quests, console-task heartbeats, the daily
+enrollment for mobile-only video quests, console-task skipping, the daily
 quest cooldown and the per-run completion cap.
 """
 
@@ -112,7 +112,10 @@ def quests_payload():
                 "rewards_config": {"rewards": [{"messages": {"name": "5 Orbs"}}]},
                 "task_config_v2": {"tasks": {"WATCH_VIDEO_ON_MOBILE": {"target": 12, "applications": [{"id": "321"}]}}},
             },
-            "user_status": {"progress": {"WATCH_VIDEO_ON_MOBILE": {"value": STATE["video_progress_q5"]}}},
+            "user_status": {
+                "enrolled_at": "2026-12-24T00:00:00Z" if "q5" in STATE["enrolled_ids"] else None,
+                "progress": {"WATCH_VIDEO_ON_MOBILE": {"value": STATE["video_progress_q5"]}},
+            },
         },
         {
             "id": "q6",
@@ -289,7 +292,9 @@ console = models.parse_quest({
     "config": {"messages": {"quest_name": "X"}, "task_config_v2": {"tasks": {"PLAY_ON_XBOX": {"target": 60}}}},
     "user_status": {},
 })
-check("console task supported via heartbeat", console.best_task().supported is True and console.best_task().group == "GAME")
+check("console task is unsupported (never heartbeated)",
+      console.best_task().supported is False and "console quest" in console.best_task().reason,
+      f"task={console.best_task()}")
 
 blocked, suspended = models.find_account_blocks({"quests": [], "quest_enrollment_blocked_until": "2026-10-01"})
 check("enrollment block detected", blocked == "2026-10-01" and suspended is None)
@@ -376,8 +381,8 @@ video_mod.time = FakeTime()
 game_mod.time = FakeTime()
 runner_mod.time = FakeTime()
 
-# ---- local flow: client-mode game + android enroll + console heartbeat -------
-print("== local flow (client-mode game, android enroll, console heartbeat)")
+# ---- local flow: client-mode game + android enroll + console skip -----------
+print("== local flow (client-mode game, android enroll, console skip)")
 game_mod.stub.discord_running = lambda: True
 STATE["webhook_posts"] = []
 
@@ -415,14 +420,30 @@ def _per_quest_monotonic(posts):
 check("video timestamps monotonic per quest", _per_quest_monotonic(STATE["video_posts"]),
       f"posts={STATE['video_posts']}")
 check("client-mode game fetched app metadata", "999" in STATE["app_calls"], f"app_calls={STATE['app_calls']}")
-check("console quest completed via heartbeat", STATE["beats"].get("q6", 0) >= 1)
+check("console quest skipped with no heartbeat", STATE["beats"].get("q6", 0) == 0 and "console quest" in out,
+      f"beats={STATE['beats']}")
 check("client-mode game used no heartbeats", STATE["beats"].get("q2", 0) == 0, f"beats={STATE['beats']}")
-check("all four rewards claimed", sorted(STATE["claims"]) == ["q1", "q2", "q5", "q6"], f"claims={STATE['claims']}")
-check("summary says 4/6 completed", "4/6 completed" in out)
+check("claim endpoint is never called", STATE["claims"] == [], f"claims={STATE['claims']}")
+check("unclaimed reward reminder shown", "claim it from the Quests page" in out)
+check("summary says 3/6 completed", "3/6 completed" in out)
 check("stream skip explained", "Go Live" in out)
 check("achievement skip explained", "achievement quest" in out)
 check("no leftovers in games dir", not any(GAMES_DIR.glob("*/FakeGame.exe")))
 check("no webhook posts locally", STATE["webhook_posts"] == [])
+
+# ---- auto game mode without Discord: skip, never silently fake heartbeats ----
+print("== auto game mode without Discord open")
+STATE["beats"] = {}
+STATE["heartbeats"] = []
+game_mod.stub.discord_running = lambda: False
+desktop_quest = models.parse_quest(snake)
+stdout = io.StringIO()
+with contextlib.redirect_stdout(stdout):
+    auto_ok = game_mod.run_game(api, desktop_quest, desktop_quest.best_task(), GAMES_DIR, mode="auto")
+auto_out = stdout.getvalue()
+check("auto mode skips game quest when Discord is closed", auto_ok is False)
+check("auto mode sent no forged heartbeat", STATE["beats"] == {}, f"beats={STATE['beats']}")
+check("auto mode explains Discord must be open", "Discord desktop is not open" in auto_out, auto_out)
 
 # ---- CI flow: rest-mode heartbeats, headless, webhook -------------------------
 print("== CI flow (rest-mode heartbeats, headless, webhook)")
@@ -453,6 +474,7 @@ with contextlib.redirect_stdout(stdout):
 ci_out = stdout.getvalue()
 
 check("CI game quest used heartbeats", STATE["beats"].get("q2", 0) >= 1, f"beats={STATE['beats']}")
+check("CI never heartbeated the console quest", STATE["beats"].get("q6", 0) == 0, f"beats={STATE['beats']}")
 check("CI heartbeat body shape (application_id + terminal)",
       any(qid == "q2" and b.get("application_id") == "999" and b.get("terminal") is False
           for qid, b in STATE["heartbeats"]),
@@ -463,9 +485,9 @@ check("terminal heartbeat sent on completion",
 check("rest mode skipped app metadata", STATE["app_calls"] == [], f"app_calls={STATE['app_calls']}")
 check("CI never claimed", STATE["claims"] == [], f"claims={STATE['claims']}")
 check("CI unclaimed message shown", "reward left unclaimed" in ci_out)
-check("webhook notified per completed quest", sum(1 for c in STATE["webhook_posts"] if "Quest completed" in c) >= 4,
+check("webhook notified per completed quest", sum(1 for c in STATE["webhook_posts"] if "Quest completed" in c) >= 3,
       f"posts={STATE['webhook_posts']}")
-check("webhook summary sent", any("Orbital run finished: 4/6 completed" in c for c in STATE["webhook_posts"]),
+check("webhook summary sent", any("Orbital run finished: 3/6 completed" in c for c in STATE["webhook_posts"]),
       f"posts={STATE['webhook_posts']}")
 check("CI ran headless without prompts", "run which quests" not in ci_out)
 
@@ -556,7 +578,7 @@ check("human day-off: message shown", "day off" in day_off_out)
 check("human day-off: webhook notified", any("day off" in c for c in STATE["webhook_posts"]),
       f"posts={STATE['webhook_posts']}")
 
-# normal human day: no skip, pick 2 of the 4 runnable quests, 10-45 min gaps
+# normal human day: no skip, pick 2 of the 3 runnable quests, 10-45 min gaps
 reset_run_state()
 runner_mod.random = FakeRandom(rand_value=0.9, sample_k=2)
 rec = RecordingTime()
@@ -582,9 +604,9 @@ enrolled_ids = sorted(qid for qid, _, _ in STATE["enrolls"])
 check("human mode enrolled only the sampled subset", len(STATE["enrolls"]) == 2,
       f"enrolls={enrolled_ids}")
 check("human mode only picked runnable quests",
-      all(qid in ("q1", "q2", "q5", "q6") for qid in enrolled_ids),
+      all(qid in ("q1", "q2", "q5") for qid in enrolled_ids),
       f"enrolls={enrolled_ids}")
-check("human mode subset announced", "doing 2 of 4 runnable quest(s)" in human_out)
+check("human mode subset announced", "doing 2 of 3 runnable quest(s)" in human_out)
 check("human mode long gap between quests", max(rec.sleeps) >= 600.0,
       f"sleeps={rec.sleeps}")
 check("human mode summary counts subset", "2/2 completed" in human_out)
@@ -652,7 +674,7 @@ print("== local run during cooldown (already-enrolled quests only)")
 reset_run_state()
 runner_mod.time = FakeTime()
 game_mod.time = FakeTime()
-STATE["enrolled_ids"] = ["q2", "q6"]
+STATE["enrolled_ids"] = ["q2", "q5"]
 STATE["block_until"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 23 * 3600))
 stdout = io.StringIO()
 with contextlib.redirect_stdout(stdout):
@@ -668,11 +690,13 @@ with contextlib.redirect_stdout(stdout):
     )
 local_cd_out = stdout.getvalue()
 check("local cooldown: no enrollments attempted", STATE["enrolls"] == [], f"enrolls={STATE['enrolls']}")
-check("local cooldown: enrolled quests completed and claimed",
-      sorted(STATE["claims"]) == ["q2", "q6"], f"claims={STATE['claims']}")
+check("local cooldown: enrolled quests completed without claim calls",
+      STATE["claims"] == [] and "2/2 completed" in local_cd_out,
+      f"claims={STATE['claims']} out={local_cd_out}")
 check("local cooldown: non-enrolled quests skipped with a reason",
       "is not enrolled yet, skipping it" in local_cd_out, local_cd_out)
-check("local cooldown: run finished with both quests", "2/2 completed" in local_cd_out, local_cd_out)
+check("local cooldown: unclaimed reminder shown",
+      "claim it from the Quests page" in local_cd_out, local_cd_out)
 
 # ---- cooldown hit mid-run: stop after the first refused enrollment -----------
 print("== cooldown hit mid-run (404 code 260008)")
@@ -719,7 +743,7 @@ with contextlib.redirect_stdout(stdout):
         max_completions=2,
     )
 cap_out = stdout.getvalue()
-check("completion cap: stopped after 2 completions", "2/2 completed" in cap_out, cap_out)
+check("completion cap: stopped after 2 completions", "finished: 2/5 completed" in cap_out, cap_out)
 check("completion cap: only 2 quests touched", len(STATE["enrolls"]) <= 2,
       f"enrolls={STATE['enrolls']}")
 check("completion cap: reason printed", "completion cap reached" in cap_out, cap_out)

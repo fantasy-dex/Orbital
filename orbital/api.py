@@ -169,18 +169,6 @@ class DiscordAPI:
     def video_progress(self, quest_id: str, timestamp: float) -> Any:
         return self.post(f"/quests/{quest_id}/video-progress", {"timestamp": timestamp})
 
-    def claim_reward(self, quest_id: str, sealed: str | None, raw_blob: str | None) -> Any:
-        body = {
-            "platform": 0,
-            "location": 11,
-            "is_targeted": False,
-            "metadata_raw": None,
-            "metadata_sealed": None,
-            "traffic_metadata_raw": raw_blob,
-            "traffic_metadata_sealed": sealed,
-        }
-        return self.post(f"/quests/{quest_id}/claim-reward", body)
-
     def application_public(self, app_id: str) -> dict | None:
         payload = self.get("/applications/public", query={"application_ids": app_id})
         if isinstance(payload, list) and payload:
