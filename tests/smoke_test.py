@@ -487,8 +487,19 @@ check("CI never claimed", STATE["claims"] == [], f"claims={STATE['claims']}")
 check("CI unclaimed message shown", "reward left unclaimed" in ci_out)
 check("webhook notified per completed quest", sum(1 for c in STATE["webhook_posts"] if "Quest completed" in c) >= 3,
       f"posts={STATE['webhook_posts']}")
-check("webhook summary sent", any("Orbital run finished: 3/6 completed" in c for c in STATE["webhook_posts"]),
-      f"posts={STATE['webhook_posts']}")
+summary_post = next((c for c in STATE["webhook_posts"] if "Orbital run finished: 3/6 completed" in c), "")
+check("webhook summary sent", bool(summary_post), f"posts={STATE['webhook_posts']}")
+check("webhook summary lists unclaimed rewards with a claim reminder",
+      "Rewards waiting to be claimed" in summary_post
+      and "Quests page in the Discord app" in summary_post
+      and "Watch a Trailer -> 15 Orbs" in summary_post
+      and "Play Fake Game -> Avatar Hat" in summary_post
+      and "Mobile Orbs Intro -> 5 Orbs" in summary_post,
+      f"summary={summary_post!r}")
+reminder_part = summary_post.split("Rewards waiting to be claimed", 1)[-1]
+check("claim reminder leaves console quest out", "Play On Xbox" not in reminder_part,
+      f"reminder={reminder_part!r}")
+check("claim reminder sent no claim API request", STATE["claims"] == [], f"claims={STATE['claims']}")
 check("CI ran headless without prompts", "run which quests" not in ci_out)
 
 # ---- human mode: day-off, quest subset, long gaps -----------------------------
